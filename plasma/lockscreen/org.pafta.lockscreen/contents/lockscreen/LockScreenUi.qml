@@ -33,6 +33,8 @@ Item {
     property date now: new Date()
     property string message: ""
     property bool awake: false
+    // Plasma 6.8: a password typed while PAM is restarting waits here until the backend is ready
+    property string pendingPassword: ""
 
     function pad(n) { return (n < 10 ? "0" : "") + n }
     function wake() {
@@ -55,13 +57,22 @@ Item {
             password.text = ""
             misregister.restart()
             graceLock.restart()
+            authenticator.startAuthenticating()
         }
         function onSucceeded() {
+            // stops the pending authentication processes, preventing timeouts (Plasma 6.8)
+            authenticator.stopAuthenticating()
             if (authenticator.hadPrompt) Qt.quit()
             else ui.message = "NO PASSWORD NEEDED · PRESS ENTER"
         }
         function onErrorMessageChanged() { if (authenticator.errorMessage) ui.message = authenticator.errorMessage.toUpperCase() }
         function onPromptForSecretChanged() { password.forceActiveFocus() }
+        function onPamTimeoutChanged() {
+            if (!authenticator.pamTimeout && ui.pendingPassword.length > 0) {
+                authenticator.respond(ui.pendingPassword)
+                ui.pendingPassword = ""
+            }
+        }
     }
     Connections {
         target: root
@@ -70,7 +81,9 @@ Item {
 
     SessionManagement { id: sessions }
     KeyboardIndicator.KeyState { id: capsLock; key: Qt.Key_CapsLock }
-    Timer { id: graceLock; interval: 3000; onTriggered: { ui.message = ""; authenticator.startAuthenticating() } }
+    Timer { id: graceLock; interval: 3000; onTriggered: ui.message = "" }
+    // heart beat keeping the PAM backend alive while locked; without it 6.8 answers "Worker not ready"
+    Timer { interval: 1000; running: !authenticator.unlocked; repeat: true; onTriggered: authenticator.startAuthenticating() }
 
     MouseArea {
         anchors.fill: parent
@@ -180,7 +193,7 @@ Item {
                     anchors { left: parent.left; right: go.left; verticalCenter: parent.verticalCenter; leftMargin: 13; rightMargin: 6 }
                     echoMode: TextInput.Password
                     passwordCharacter: "●"
-                    enabled: !graceLock.running
+                    enabled: ui.pendingPassword.length === 0
                     focus: true
                     padding: 0
                     color: ui.ink
@@ -190,7 +203,11 @@ Item {
                     selectionColor: ui.over
                     background: null
                     cursorDelegate: Rectangle { width: 2; color: ui.over; visible: password.activeFocus && ui.blink }
-                    onAccepted: if (text.length || !authenticator.hadPrompt) authenticator.respond(text)
+                    onAccepted: {
+                        if (!text.length && authenticator.hadPrompt) return
+                        if (authenticator.pamTimeout) ui.pendingPassword = text
+                        else authenticator.respond(text)
+                    }
                     onTextChanged: if (text.length) ui.message = ""
                 }
                 Rectangle {
