@@ -159,10 +159,6 @@ SessionManagementScreen {
     }
 
     FailableLabel {
-        kind: ScreenLocker.Authenticator.Fingerprint
-        label: i18ndc("plasma_shell_org.kde.plasma.desktop", "@info:usagetip", "(or scan your fingerprint on the reader)")
-    }
-    FailableLabel {
         kind: ScreenLocker.Authenticator.Smartcard
         label: i18ndc("plasma_shell_org.kde.plasma.desktop", "@info:usagetip", "(or scan your smartcard)")
     }
